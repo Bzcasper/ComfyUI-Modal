@@ -71,6 +71,18 @@ logger = logging.getLogger(__name__)
 
 _REMOTE_TOGGLE_WIDGET_NAME = "Run Remotely"
 _LEGACY_REMOTE_TOGGLE_WIDGET_NAME = "Run on Modal"
+# KinetBridge nodes are local orchestration/API bridges. They use ROG-local
+# profile files and credentials, and may call private-LAN or authenticated
+# Modal burst endpoints. Never move a graph containing these nodes into the
+# generic Modal-Sync executor, even when a stale canvas still has remote=True.
+_LOCAL_BRIDGE_WORKFLOW_CLASS_TYPES = frozenset(
+    {
+        "KinetCreatorProfilePrompt",
+        "Grok2APIImage",
+        "KinetModalKrea2NSFWRefine",
+        "KinetModalKrea2TextToImage",
+    }
+)
 _LOCAL_ONLY_REMOTE_CLASS_TYPES = frozenset(
     {
         "ModalEndpointChat",
@@ -201,7 +213,24 @@ def requested_remote_node_ids(
     workflow: Mapping[str, Any] | None,
     settings: ModalSyncSettings,
 ) -> set[str]:
-    """Return explicit remote markers or every eligible node for auto placement."""
+    """Return remote nodes, while preserving local KinetBridge API boundaries."""
+    local_bridge_types = sorted(
+        {
+            str(prompt_node.get("class_type") or "")
+            for prompt_node in prompt.values()
+            if isinstance(prompt_node, Mapping)
+            and str(prompt_node.get("class_type") or "")
+            in _LOCAL_BRIDGE_WORKFLOW_CLASS_TYPES
+        }
+    )
+    if local_bridge_types:
+        logger.info(
+            "Keeping entire KinetBridge workflow local; detected local bridge node types=%s. "
+            "Ignoring stale per-node Modal remote markers.",
+            local_bridge_types,
+        )
+        return set()
+
     preferences = WorkflowExecutionPreferences.from_workflow(workflow)
     if not preferences.auto_place:
         return extract_remote_node_ids(

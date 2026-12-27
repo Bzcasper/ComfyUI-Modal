@@ -37,6 +37,35 @@ def test_auto_placement_selects_every_eligible_prompt_node(
 
     assert selected == {"1", "2"}
 
+def test_kinet_grok_bridge_forces_entire_workflow_local_despite_stale_remote_markers(
+    api_intercept_module: Any,
+    remote_graph_analysis_module: Any,
+) -> None:
+    """Private API bridges must stay local even if an open canvas has stale Modal toggles."""
+    prompt = {
+        "1": {"class_type": "KinetCreatorProfilePrompt", "inputs": {}},
+        "2": {"class_type": "Grok2APIImage", "inputs": {"prompt": ["1", 0]}},
+        "3": {"class_type": "PreviewImage", "inputs": {"images": ["2", 0]}},
+        "4": {"class_type": "SaveImage", "inputs": {"images": ["2", 0]}},
+    }
+    workflow = {
+        "extra": {"remote_execution": {"policy": "self_hosted", "auto_place": False}},
+        "nodes": [
+            {"id": node_id, "properties": {"is_modal_remote": True},
+             "widgets_values_named": {"Run Remotely": True}}
+            for node_id in range(1, 5)
+        ],
+    }
+
+    selected = remote_graph_analysis_module.requested_remote_node_ids(
+        prompt=prompt,
+        workflow=workflow,
+        settings=SimpleNamespace(marker_property="is_modal_remote"),
+    )
+
+    assert selected == set()
+
+
 def test_disabled_auto_placement_preserves_explicit_markers(
     api_intercept_module: Any,
     remote_graph_analysis_module: Any,
